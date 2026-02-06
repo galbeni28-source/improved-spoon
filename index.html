@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSK Monitor - Ultra Safe Edition</title>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <style>
+        :root {
+            --ios-blue: #007aff;
+            --ios-red: #ff3b30;
+            --ios-green: #34c759;
+            --bg-light: #f2f2f7;
+        }
+
+        body { font-family: -apple-system, sans-serif; background: var(--bg-light); margin: 0; padding: 10px; display: flex; justify-content: center; }
+        .container { background: white; padding: 25px; border-radius: 25px; width: 100%; max-width: 500px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); text-align: center; }
+        .hidden { display: none !important; }
+        
+        input { width: 100%; padding: 14px; margin: 8px 0; border: 1px solid #ddd; border-radius: 12px; font-size: 16px; box-sizing: border-box; }
+        
+        /* Multiple Choice App-Gitter */
+        .app-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; max-height: 400px; overflow-y: auto; padding: 10px; border: 1px solid #eee; border-radius: 15px; background: #fafafa; }
+        
+        /* Blaue App-Buttons */
+        .app-card { 
+            background: var(--ios-blue); 
+            color: white; 
+            padding: 15px; 
+            border-radius: 12px; 
+            font-weight: bold; 
+            cursor: pointer; 
+            font-size: 14px; 
+            border: none;
+            transition: transform 0.1s, background 0.2s;
+        }
+        .app-card:active { transform: scale(0.96); }
+        .app-card.selected { background: var(--ios-green); box-shadow: 0 0 15px rgba(52, 199, 89, 0.4); }
+
+        /* Lehrer-Monitor Zeilen */
+        .row { display: flex; justify-content: space-between; align-items: center; padding: 15px; border-radius: 15px; margin-bottom: 8px; font-weight: bold; border: 1px solid rgba(0,0,0,0.05); text-align: left; }
+        .active { background: #eaffed; color: #155724; border-left: 8px solid var(--ios-green); } 
+        .warning { background: #ffdada; color: #a30000; border-left: 8px solid var(--ios-red); animation: shake 0.5s; } 
+        
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(5px); } 75% { transform: translateX(-5px); } }
+        
+        .btn-main { background: var(--ios-blue); color: white; border: none; padding: 15px; border-radius: 12px; width: 100%; font-weight: bold; cursor: pointer; font-size: 16px; }
+        .kick-btn { background: var(--ios-red); color: white; border: none; padding: 10px 15px; border-radius: 10px; font-size: 12px; cursor: pointer; font-weight: bold; }
+        #qrcode { display: flex; justify-content: center; margin: 20px 0; }
+        #counter { background: #eee; padding: 12px; border-radius: 15px; margin-bottom: 15px; font-weight: bold; color: #555; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div id="loginSection">
+        <h1 style="color: var(--ios-blue); font-size: 28px;">RSK Monitor</h1>
+        <p style="color: #8e8e93; margin-bottom: 30px;">Ultra Safe Edition</p>
+        <button class="btn-main" onclick="createNewLobby()">LOBBY STARTEN</button>
+    </div>
+
+    <div id="studentApp" class="hidden">
+        <h3>Monitor aktiv</h3>
+        <input type="text" id="studentName" placeholder="Dein Vorname">
+        <p style="font-weight: bold; color: #555; margin-top: 20px;">Wähle deine aktuelle App:</p>
+        <div class="app-grid" id="appGrid">
+            </div>
+        <button class="btn-main" style="background: #8e8e93; margin-top: 25px;" onclick="location.reload()">VERLASSEN</button>
+    </div>
+
+    <div id="teacherApp" class="hidden">
+        <div id="counter">Schüler im Monitor: 0</div>
+        <div id="studentList"></div>
+        <div id="qrcode"></div>
+        <button class="btn-main" style="background:#8e8e93; margin-top: 20px;" onclick="location.reload()">LOBBY BEENDEN</button>
+    </div>
+</div>
+
+<script>
+    let topic, students = {}, selectedApp = "";
+    const apps = [
+        "Mebis", "ByCS", "Schulmanager", "Word", "Excel", "PowerPoint", "Teams", "OneNote",
+        "Google Docs", "Classroom", "Anton", "Mathegym", "Schlaukopf", "GeoGebra", "Quizlet",
+        "Duolingo", "Digi-Buch", "Phyphox", "GoodNotes", "Notability", "Canva", "GarageBand",
+        "iMovie", "Sketchbook", "Pages", "Wikipedia", "DeepL", "Safari", "Pause / Fertig"
+    ];
+
+    // Gitter für Multiple Choice befüllen
+    const grid = document.getElementById('appGrid');
+    apps.forEach(app => {
+        const btn = document.createElement('button');
+        btn.className = 'app-card';
+        btn.innerText = app;
+        btn.onclick = () => {
+            selectedApp = app;
+            document.querySelectorAll('.app-card').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            sendData('Aktiv');
+        };
+        grid.appendChild(btn);
+    });
+
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('l')) {
+        topic = urlParams.get('l');
+        document.getElementById('loginSection').classList.add('hidden');
+        document.getElementById('studentApp').classList.remove('hidden');
+        
+        const es = new EventSource(`https://ntfy.sh/${topic}/sse`);
+        es.onmessage = (e) => {
+            const m = JSON.parse(JSON.parse(e.data).message);
+            if(m.i === 'KICK' && m.n === document.getElementById('studentName').value) {
+                alert("Du wurdest aus der Lobby entfernt.");
+                location.href = window.location.origin + window.location.pathname;
+            }
+        };
+        setInterval(() => sendData('Heartbeat'), 12000);
+        document.addEventListener('visibilitychange', () => { 
+            if (document.visibilityState !== 'visible' && document.getElementById('studentName').value) {
+                sendData('WECHSEL');
+            } else if (document.visibilityState === 'visible') {
+                sendData('Aktiv');
+            }
+        });
+    }
+
+    function createNewLobby() {
+        topic = "RSK-" + Math.random().toString(36).substring(2, 10).toUpperCase();
+        document.getElementById('loginSection').classList.add('hidden');
+        document.getElementById('teacherApp').classList.remove('hidden');
+        new QRCode(document.getElementById("qrcode"), { text: window.location.origin + window.location.pathname + "?l=" + topic, width: 160, height: 160 });
+        
+        const es = new EventSource(`https://ntfy.sh/${topic}/sse`);
+        es.onmessage = (e) => {
+            const m = JSON.parse(JSON.parse(e.data).message);
+            if(m.i !== 'KICK') {
+                students[m.n] = { a: m.a, t: Date.now(), i: m.i };
+                updateUI();
+            }
+        };
+    }
+
+    function sendData(i = 'Aktiv') {
+        const n = document.getElementById('studentName').value.trim();
+        if (topic && n && selectedApp) fetch(`https://ntfy.sh/${topic}`, { method: 'POST', body: JSON.stringify({ n, a: selectedApp, i }) });
+    }
+
+    function kickStudent(name) {
+        fetch(`https://ntfy.sh/${topic}`, { method: 'POST', body: JSON.stringify({ n: name, i: 'KICK' }) });
+        delete students[name];
+        updateUI();
+    }
+
+    function updateUI() {
+        const list = document.getElementById('studentList');
+        list.innerHTML = "";
+        const keys = Object.keys(students).sort();
+        document.getElementById('counter').innerText = "Schüler im Monitor: " + keys.length;
+
+        keys.forEach(n => {
+            const s = students[n], diff = Date.now() - s.t;
+            let c = "active", txt = s.a;
+            
+            // Logik für "War kurz Weg!" bei Rot
+            if (s.i === 'WECHSEL' || diff > 35000) { 
+                c = "warning"; 
+                txt = "War kurz Weg!"; 
+            }
+            
+            const div = document.createElement('div');
+            div.className = "row " + c;
+            div.innerHTML = `<div>${n}<br><small style='font-size:11px;'>${txt}</small></div>
+                             <button class="kick-btn" onclick="kickStudent('${n}')">KICK</button>`;
+            list.appendChild(div);
+        });
+    }
+    setInterval(updateUI, 2000);
+</script>
+</body>
+</html>
